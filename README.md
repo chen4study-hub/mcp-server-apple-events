@@ -73,6 +73,48 @@ If you see `Failed to read calendar events`, verify Calendar is set to **Full Ca
 
 You can also re-run `./check-permissions.sh` (it now validates both Reminders and Calendars access).
 
+### Calendar prompt never appears (missing entitlements on host binary)
+
+On some configurations — most commonly unsupported Macs running Sequoia via OpenCore Legacy Patcher — TCC resolves the *responsible process* to the host that launched the MCP server (for example `/usr/local/bin/node`) rather than the signed `EventKitCLI`. When that happens macOS suppresses the Calendar prompt entirely and the app never shows up under `System Settings > Privacy & Security > Calendars`. Reminders keeps working because the Node layer falls back to AppleScript via `osascript`, which triggers its own Automation prompt; Calendar has no such fallback.
+
+You can confirm this by tailing the TCC log while triggering a Calendar call:
+
+```bash
+log stream --predicate 'subsystem == "com.apple.TCC"' --info
+```
+
+A relevant entry names the host binary rather than `EventKitCLI`, for example:
+
+```text
+Prompting policy for hardened runtime; service: kTCCServiceCalendar requires entitlement
+com.apple.security.personal-information.calendars but it is missing for
+responsible={..., responsible_path=/usr/local/bin/node, binary_path=/usr/local/bin/node}
+```
+
+The workaround is to add the required entitlements to the host `node` binary and re-sign it. Run the snippet below **at your own risk** — it modifies a system-managed binary and will be overwritten by future Homebrew, `nvm`, or `mise` upgrades of Node, which means you may need to re-run it after upgrading Node:
+
+```bash
+cat > /tmp/node-entitlements.plist <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+    <key>com.apple.security.personal-information.reminders</key>
+    <true/>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+codesign --force --sign - --entitlements /tmp/node-entitlements.plist --options runtime \
+  "$(readlink -f "$(which node)")"
+```
+
+After re-signing, fully quit Claude Desktop (or whichever host launches the server) and trigger a Calendar action again — macOS should now show the permission prompt and list the app in `System Settings > Privacy & Security > Calendars`.
+
 **Verification command**
 
 ```bash

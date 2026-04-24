@@ -104,6 +104,64 @@ function swiftArchForHost() {
   return process.arch === 'arm64' ? 'arm64' : 'x86_64';
 }
 
+/**
+ * Resolves the code-signing identity to use.
+ *
+ * Priority order:
+ *   1. APPLE_SIGNING_IDENTITY env var (explicit override)
+ *   2. First "Developer ID Application:" cert found in the login keychain
+ *   3. Ad-hoc ("-") with a warning
+ *
+ * A Developer ID signature makes EventKitCLI the TCC-responsible process
+ * regardless of which parent process spawned it, fixing Calendar permission
+ * dialogs on OCLP Sequoia and macOS 26+.
+ */
+async function resolveSigningIdentity() {
+  if (process.env.APPLE_SIGNING_IDENTITY) {
+    return process.env.APPLE_SIGNING_IDENTITY;
+  }
+
+  try {
+    const { stdout } = await run('security', [
+      'find-identity',
+      '-v',
+      '-p',
+      'codesigning',
+    ]);
+    const lines = stdout.split('\n');
+
+    // Prefer Developer ID Application (trusted on all Macs) over Apple Development
+    // (trusted only on the developer's own machine, but sufficient for local use).
+    for (const prefix of ['Developer ID Application:', 'Apple Development:']) {
+      const matches = lines.filter((line) => line.includes(prefix));
+      if (matches.length === 1) {
+        const m = matches[0].match(/"([^"]+)"/);
+        if (m) return m[1];
+      }
+      if (matches.length > 1) {
+        console.warn(`Multiple "${prefix}" certificates found in keychain.`);
+        console.warn(
+          'Set APPLE_SIGNING_IDENTITY to the exact certificate name to avoid ambiguity.',
+        );
+        break;
+      }
+    }
+  } catch {
+    // security binary unavailable — fall through to ad-hoc
+  }
+
+  console.warn(
+    'No Apple code-signing certificate found. Using ad-hoc signing (-).',
+  );
+  console.warn(
+    'Calendar TCC permission dialogs may be suppressed on OCLP Sequoia and macOS 26+.',
+  );
+  console.warn(
+    'To fix this, set APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)".',
+  );
+  return '-';
+}
+
 async function main() {
   console.log('Building Swift binary for Apple Reminders MCP Server...');
 
@@ -214,26 +272,43 @@ async function main() {
     await fs.chmod(outputFile, '755');
     console.log('Binary is now executable.');
 
-    // --options runtime enables Hardened Runtime, required on macOS 26+ for
-    // the TCC system to show calendar permission dialogs when the binary
-    // runs as a subprocess of a GUI application (e.g. Claude Desktop).
-    const { stdout: csOut, stderr: csErr } = await run('codesign', [
+    const signingIdentity = await resolveSigningIdentity();
+    const isAdHoc = signingIdentity === '-';
+
+    console.log(
+      isAdHoc
+        ? 'Signing with ad-hoc identity...'
+        : `Signing with Developer ID: ${signingIdentity}`,
+    );
+
+    // --options runtime: Hardened Runtime, required on macOS 26+ for the TCC
+    //   system to show calendar permission dialogs when the binary runs as a
+    //   subprocess of a GUI application (e.g. Claude Desktop).
+    // --timestamp: secure timestamp from Apple CA; included for Developer ID
+    //   signatures to ensure long-term validity; omitted for ad-hoc (no CA).
+    const codesignArgs = [
       '--force',
       '--sign',
-      '-',
+      signingIdentity,
       '--options',
       'runtime',
+      ...(isAdHoc ? [] : ['--timestamp']),
       '--entitlements',
       entitlementsFile,
       outputFile,
-    ]);
+    ];
+    const { stdout: csOut, stderr: csErr } = await run('codesign', codesignArgs);
     if (csErr) {
       console.warn(`codesign warnings:\n${csErr}`);
     }
     if (csOut) {
       console.log(csOut);
     }
-    console.log('Binary signed with hardened runtime and entitlements.');
+    console.log(
+      isAdHoc
+        ? 'Binary signed (ad-hoc) with hardened runtime and entitlements.'
+        : 'Binary signed with Developer ID, hardened runtime, and entitlements.',
+    );
     console.log('Swift binary build complete!');
   } catch (error) {
     console.error('Compilation failed!');

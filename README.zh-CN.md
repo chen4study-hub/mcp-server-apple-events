@@ -71,6 +71,48 @@ Apple 已将提醒事项和日历权限拆分为「仅写入」与「完全访�
 
 你也可以重新运行 `./check-permissions.sh`（脚本现在会同时检查 Reminders 与 Calendars 权限）。
 
+### 日历权限弹窗始终不出现（宿主二进制缺少 entitlements）
+
+在某些环境下——尤其是通过 OpenCore Legacy Patcher 运行 Sequoia 的非官方支持 Mac——TCC 会把 *responsible process* 解析成启动 MCP 服务的宿主进程（例如 `/usr/local/bin/node`），而不是已签名的 `EventKitCLI`。此时 macOS 会直接吞掉日历授权弹窗，`System Settings > Privacy & Security > Calendars` 中也不会出现对应应用。Reminders 仍能正常弹窗，是因为 Node 层会自动回退到 AppleScript (`osascript`) 并触发系统的 Automation 授权；Calendar 并没有这样的回退路径。
+
+可以在触发一次日历调用后查看 TCC 日志来确认：
+
+```bash
+log stream --predicate 'subsystem == "com.apple.TCC"' --info
+```
+
+相关日志会把 `EventKitCLI` 换成宿主二进制，例如：
+
+```text
+Prompting policy for hardened runtime; service: kTCCServiceCalendar requires entitlement
+com.apple.security.personal-information.calendars but it is missing for
+responsible={..., responsible_path=/usr/local/bin/node, binary_path=/usr/local/bin/node}
+```
+
+解决方法是给宿主 `node` 添加所需 entitlements 并重新签名。以下命令 **请自行评估风险后执行**——它修改的是系统托管的二进制文件，Homebrew、`nvm` 或 `mise` 升级 Node 时签名会被覆盖，升级后可能需要再次运行：
+
+```bash
+cat > /tmp/node-entitlements.plist <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+    <key>com.apple.security.personal-information.reminders</key>
+    <true/>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+codesign --force --sign - --entitlements /tmp/node-entitlements.plist --options runtime \
+  "$(readlink -f "$(which node)")"
+```
+
+重新签名后，完全退出 Claude Desktop（或其他宿主应用）并再次触发日历调用，macOS 应当会弹出授权提示，应用也会出现在 `System Settings > Privacy & Security > Calendars` 列表中。
+
 **验证命令**
 
 ```bash

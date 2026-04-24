@@ -56,4 +56,25 @@ describe('build-swift.mjs toolchain/SDK compatibility (issue #85)', () => {
       /could not build module 'Foundation'|SDK is not supported by the compiler/,
     );
   });
+
+  it('resolves signing identity from APPLE_SIGNING_IDENTITY env var', () => {
+    expect(buildScript).toMatch(/APPLE_SIGNING_IDENTITY/);
+  });
+
+  it('auto-detects Developer ID Application and Apple Development certificates from keychain', () => {
+    expect(buildScript).toMatch(/Developer ID Application/);
+    expect(buildScript).toMatch(/Apple Development/);
+    expect(buildScript).toMatch(/security find-identity/);
+  });
+
+  it('falls back to ad-hoc signing when no Developer ID is found', () => {
+    expect(buildScript).toMatch(/resolveSigningIdentity/);
+    // ad-hoc sentinel
+    expect(buildScript).toMatch(/return\s+['"]-['"]/);
+  });
+
+  it('includes secure timestamp flag for Developer ID signatures', () => {
+    expect(buildScript).toMatch(/--timestamp/);
+    expect(buildScript).toMatch(/isAdHoc/);
+  });
 });
