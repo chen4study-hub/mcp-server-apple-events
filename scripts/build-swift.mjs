@@ -252,39 +252,39 @@ async function main() {
     infoPlistFile,
   ];
 
-  const compileSliceArgs = (target, output) => [
-    '-sdk',
-    'macosx',
-    'swiftc',
-    '-target',
-    target,
-    '-o',
-    output,
-    sourceFile,
-    ...frameworkArgs,
-    ...linkerArgs,
+  const slices = [
+    { file: arm64File, target: 'arm64-apple-macos11.0', label: 'arm64' },
+    { file: x86File, target: 'x86_64-apple-macos10.15', label: 'x86_64' },
   ];
 
   console.log(`Compiling ${sourceFile} (arm64 + x86_64)...`);
 
   try {
-    // Compile arm64 slice
-    const { stdout: arm64Out, stderr: arm64Err } = await run(
-      'xcrun',
-      compileSliceArgs('arm64-apple-macos11.0', arm64File),
+    // Slices are independent — compile in parallel to roughly halve build time.
+    // `xcrun -sdk macosx swiftc` keeps the toolchain and SDK xcode-select
+    // resolves consistent across both slices.
+    const results = await Promise.all(
+      slices.map((s) =>
+        run('xcrun', [
+          '-sdk',
+          'macosx',
+          'swiftc',
+          '-target',
+          s.target,
+          '-o',
+          s.file,
+          sourceFile,
+          ...frameworkArgs,
+          ...linkerArgs,
+        ]),
+      ),
     );
-    if (arm64Err) console.warn(`arm64 compiler warnings:\n${arm64Err}`);
-    if (arm64Out) console.log(arm64Out);
+    results.forEach(({ stdout, stderr }, i) => {
+      if (stderr)
+        console.warn(`${slices[i].label} compiler warnings:\n${stderr}`);
+      if (stdout) console.log(stdout);
+    });
 
-    // Compile x86_64 slice
-    const { stdout: x86Out, stderr: x86Err } = await run(
-      'xcrun',
-      compileSliceArgs('x86_64-apple-macos10.15', x86File),
-    );
-    if (x86Err) console.warn(`x86_64 compiler warnings:\n${x86Err}`);
-    if (x86Out) console.log(x86Out);
-
-    // Merge into universal binary
     await run('xcrun', [
       'lipo',
       '-create',
@@ -294,9 +294,7 @@ async function main() {
       x86File,
     ]);
 
-    // Clean up thin-slice intermediates
-    await fs.unlink(arm64File);
-    await fs.unlink(x86File);
+    await Promise.all([fs.unlink(arm64File), fs.unlink(x86File)]);
 
     console.log(
       `Compilation successful! Universal binary saved to ${outputFile}`,
@@ -330,7 +328,10 @@ async function main() {
       entitlementsFile,
       outputFile,
     ];
-    const { stdout: csOut, stderr: csErr } = await run('codesign', codesignArgs);
+    const { stdout: csOut, stderr: csErr } = await run(
+      'codesign',
+      codesignArgs,
+    );
     if (csErr) {
       console.warn(`codesign warnings:\n${csErr}`);
     }

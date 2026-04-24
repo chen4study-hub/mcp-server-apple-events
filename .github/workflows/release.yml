@@ -44,14 +44,12 @@ jobs:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
-          # Create a temporary keychain for this build
           security create-keychain -p "ci-keychain-password" build.keychain
           security default-keychain -s build.keychain
           security unlock-keychain -p "ci-keychain-password" build.keychain
           # Keep keychain unlocked for the duration of the job (6 hours)
           security set-keychain-settings -lut 21600 build.keychain
 
-          # Decode and import the .p12 certificate
           echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > certificate.p12
           security import certificate.p12 \
             -k build.keychain \

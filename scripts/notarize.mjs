@@ -14,7 +14,6 @@ const outputFile = path.join(binDir, 'EventKitCLI');
 const zipFile = path.join(binDir, 'EventKitCLI.zip');
 
 async function main() {
-  // Verify the binary exists before attempting notarization
   try {
     await fs.access(outputFile, fs.constants.F_OK);
   } catch {
