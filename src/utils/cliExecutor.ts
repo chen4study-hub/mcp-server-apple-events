@@ -275,20 +275,16 @@ export async function executeCli<T>(args: string[]): Promise<T> {
     throw new CliUserError(
       `EventKitCLI binary not found at ${possiblePaths[0]}.
 
-The Swift binary is normally built automatically by the postinstall script,
-but that step may have been skipped or failed (for example when the package
-was installed without devDependencies, on a non-macOS host, or before Xcode
-Command Line Tools were available).
+Try reinstalling the package:
+  npm install mcp-server-apple-events
 
-To build it manually, clone the repository and run a local build:
-   git clone https://github.com/fradser/mcp-server-apple-events.git
-   cd mcp-server-apple-events
-   pnpm install
-   pnpm build
+If the problem persists, build from source (requires Xcode):
+  git clone https://github.com/fradser/mcp-server-apple-events.git
+  cd mcp-server-apple-events && pnpm install && pnpm build
 
-Then use the local path in your Claude Desktop config:
-   "command": "node",
-   "args": ["/absolute/path/to/mcp-server-apple-events/bin/run.cjs"]`,
+Then update your Claude Desktop config to use the local path:
+  "command": "node",
+  "args": ["/absolute/path/to/mcp-server-apple-events/bin/run.cjs"]`,
     );
   }
 

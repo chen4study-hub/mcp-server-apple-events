@@ -99,11 +99,6 @@ function looksLikeFoundationModuleMismatch(stderr) {
   );
 }
 
-function swiftArchForHost() {
-  // Swift target triples use `arm64` and `x86_64`; Node reports `arm64` and `x64`.
-  return process.arch === 'arm64' ? 'arm64' : 'x86_64';
-}
-
 /**
  * Resolves the code-signing identity to use.
  *
@@ -185,6 +180,18 @@ async function main() {
     process.exit(1);
   }
 
+  try {
+    await run('xcrun', ['--find', 'lipo']);
+  } catch (_error) {
+    console.error(
+      'Error: lipo not found. Required for universal binary creation.',
+    );
+    console.error(
+      'Please install Xcode or Xcode Command Line Tools: xcode-select --install',
+    );
+    process.exit(1);
+  }
+
   // Resolve paths relative to script location, not process.cwd()
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
@@ -195,6 +202,8 @@ async function main() {
   const entitlementsFile = path.join(scriptDir, 'EventKitCLI.entitlements');
   const binDir = path.join(projectRoot, 'bin');
   const outputFile = path.join(binDir, 'EventKitCLI');
+  const arm64File = path.join(binDir, 'EventKitCLI-arm64');
+  const x86File = path.join(binDir, 'EventKitCLI-x86_64');
 
   try {
     await fs.access(sourceFile);
@@ -225,27 +234,14 @@ async function main() {
 
   await fs.mkdir(binDir, { recursive: true });
 
-  // Pin deployment target to macOS 13.0 — the lowest the Swift source supports
-  // via its `requestAccess(to: .reminder)` legacy branch. Pinning keeps the
-  // build deterministic across SDK versions and avoids defaulting to the host
-  // SDK's target, which on macOS 26 makes the macOS-14 fallback path appear
-  // unreachable.
-  const target = `${swiftArchForHost()}-apple-macosx13.0`;
+  // Build a universal (fat) binary containing both arm64 and x86_64 slices.
+  // Each slice is compiled separately with its appropriate deployment target,
+  // then merged via lipo. This ensures the same npm package works on both
+  // Apple Silicon (arm64, macOS 11+) and Intel (x86_64, macOS 10.15+) Macs.
   // `xcrun -sdk macosx swiftc` keeps the toolchain and SDK xcode-select resolves
   // consistent. -Xlinker embeds Info.plist so macOS shows EventKit prompts.
-  const compileArgs = [
-    '-sdk',
-    'macosx',
-    'swiftc',
-    '-target',
-    target,
-    '-o',
-    outputFile,
-    sourceFile,
-    '-framework',
-    'EventKit',
-    '-framework',
-    'Foundation',
+  const frameworkArgs = ['-framework', 'EventKit', '-framework', 'Foundation'];
+  const linkerArgs = [
     '-Xlinker',
     '-sectcreate',
     '-Xlinker',
@@ -256,18 +252,55 @@ async function main() {
     infoPlistFile,
   ];
 
-  console.log(`Compiling ${sourceFile} (target ${target})...`);
+  const compileSliceArgs = (target, output) => [
+    '-sdk',
+    'macosx',
+    'swiftc',
+    '-target',
+    target,
+    '-o',
+    output,
+    sourceFile,
+    ...frameworkArgs,
+    ...linkerArgs,
+  ];
+
+  console.log(`Compiling ${sourceFile} (arm64 + x86_64)...`);
 
   try {
-    const { stdout, stderr } = await run('xcrun', compileArgs);
-    if (stderr) {
-      console.warn(`Swift compiler warnings:\n${stderr}`);
-    }
-    if (stdout) {
-      console.log(stdout);
-    }
+    // Compile arm64 slice
+    const { stdout: arm64Out, stderr: arm64Err } = await run(
+      'xcrun',
+      compileSliceArgs('arm64-apple-macos11.0', arm64File),
+    );
+    if (arm64Err) console.warn(`arm64 compiler warnings:\n${arm64Err}`);
+    if (arm64Out) console.log(arm64Out);
 
-    console.log(`Compilation successful! Binary saved to ${outputFile}`);
+    // Compile x86_64 slice
+    const { stdout: x86Out, stderr: x86Err } = await run(
+      'xcrun',
+      compileSliceArgs('x86_64-apple-macos10.15', x86File),
+    );
+    if (x86Err) console.warn(`x86_64 compiler warnings:\n${x86Err}`);
+    if (x86Out) console.log(x86Out);
+
+    // Merge into universal binary
+    await run('xcrun', [
+      'lipo',
+      '-create',
+      '-output',
+      outputFile,
+      arm64File,
+      x86File,
+    ]);
+
+    // Clean up thin-slice intermediates
+    await fs.unlink(arm64File);
+    await fs.unlink(x86File);
+
+    console.log(
+      `Compilation successful! Universal binary saved to ${outputFile}`,
+    );
 
     await fs.chmod(outputFile, '755');
     console.log('Binary is now executable.');

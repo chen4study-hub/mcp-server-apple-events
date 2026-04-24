@@ -3,25 +3,43 @@
 /**
  * Postinstall script for mcp-server-apple-events
  *
- * This script attempts to build the Swift binary on macOS during installation.
- * It gracefully skips on non-macOS platforms or if Swift is not available.
+ * When the package is installed via npm, the pre-built EventKitCLI binary is
+ * included in the package and this script exits immediately. No Xcode required.
+ *
+ * When the repository is cloned locally (no pre-built binary), this script
+ * attempts to build the Swift binary from source. It gracefully skips on
+ * non-macOS platforms or if Swift is not available.
  */
 
 import { execFile } from 'node:child_process';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
 
-const isMacOS = process.platform === 'darwin';
+async function main() {
+  if (process.platform !== 'darwin') {
+    console.log('Skipping Swift binary build on non-macOS platform');
+    process.exit(0);
+  }
 
-if (!isMacOS) {
-  console.log('Skipping Swift binary build on non-macOS platform');
-  process.exit(0);
+  // If the pre-built binary is already present (npm install from published package),
+  // skip the source build entirely.
+  const binPath = path.join(projectRoot, 'bin', 'EventKitCLI');
+  try {
+    await fs.access(binPath, fs.constants.X_OK);
+    console.log('Pre-built EventKitCLI binary found, skipping source build.');
+    process.exit(0);
+  } catch {
+    // Binary not present or not executable — proceed to build from source
+  }
+
+  await buildSwift();
 }
 
-const buildSwift = async () => {
+function buildSwift() {
   return new Promise((resolve, reject) => {
     const buildScript = path.join(projectRoot, 'scripts', 'build-swift.mjs');
 
@@ -49,9 +67,9 @@ const buildSwift = async () => {
       },
     );
   });
-};
+}
 
-buildSwift()
+main()
   .then(() => {
     console.log('Swift binary built successfully');
     process.exit(0);
@@ -64,14 +82,8 @@ buildSwift()
     console.error(
       '\nThe MCP server requires the EventKitCLI binary to function.',
     );
-    console.error('\nTo build manually:');
-    console.error('  1. Navigate to the package directory');
-    console.error('  2. Run: pnpm install && pnpm run build');
-    console.error('\nOr use a local clone instead of npx:');
-    console.error(
-      '  git clone https://github.com/fradser/mcp-server-apple-events.git',
-    );
-    console.error('  cd mcp-server-apple-events && pnpm install && pnpm build');
+    console.error('\nTo build manually, run from the package directory:');
+    console.error('  pnpm install && pnpm run build');
     console.error(`${'='.repeat(70)}\n`);
     process.exit(0); // Exit gracefully to not block installation
   });

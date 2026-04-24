@@ -77,4 +77,21 @@ describe('build-swift.mjs toolchain/SDK compatibility (issue #85)', () => {
     expect(buildScript).toMatch(/--timestamp/);
     expect(buildScript).toMatch(/isAdHoc/);
   });
+
+  it('builds arm64 slice with correct deployment target', () => {
+    expect(buildScript).toMatch(/-target arm64-apple-macos11\.0/);
+  });
+
+  it('builds x86_64 slice with correct deployment target', () => {
+    expect(buildScript).toMatch(/-target x86_64-apple-macos10\.15/);
+  });
+
+  it('merges slices into universal binary using lipo', () => {
+    expect(buildScript).toMatch(/lipo -create -output/);
+  });
+
+  it('cleans up thin slice intermediates after lipo merge', () => {
+    expect(buildScript).toMatch(/EventKitCLI-arm64/);
+    expect(buildScript).toMatch(/EventKitCLI-x86_64/);
+  });
 });
