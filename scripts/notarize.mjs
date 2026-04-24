@@ -1,10 +1,10 @@
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,7 +38,7 @@ async function main() {
   }
 
   try {
-    await execAsync('xcrun notarytool --version');
+    await execFileAsync('xcrun', ['notarytool', '--version']);
   } catch {
     console.error(
       'Error: xcrun notarytool not found. Install Xcode 13+ or Xcode Command Line Tools.',
@@ -47,16 +47,36 @@ async function main() {
   }
 
   console.log('Creating zip archive for notarization...');
-  await execAsync(`ditto -c -k --keepParent "${outputFile}" "${zipFile}"`);
+  await execFileAsync('ditto', [
+    '-c',
+    '-k',
+    '--keepParent',
+    outputFile,
+    zipFile,
+  ]);
 
   console.log(
     'Submitting to Apple notary service (this may take a few minutes)...',
   );
+  // Pass credentials via argv array (not shell interpolation) so special
+  // characters are safe and the password isn't parsed by any shell.
+  // Note: argv is still visible via `ps` on the host — on an isolated CI
+  // runner this is acceptable; for local use prefer `xcrun notarytool
+  // store-credentials` + `--keychain-profile` instead.
   let submissionOutput = '';
   try {
-    const { stdout } = await execAsync(
-      `xcrun notarytool submit "${zipFile}" --apple-id "${appleId}" --password "${appPassword}" --team-id "${teamId}" --wait`,
-    );
+    const { stdout } = await execFileAsync('xcrun', [
+      'notarytool',
+      'submit',
+      zipFile,
+      '--apple-id',
+      appleId,
+      '--password',
+      appPassword,
+      '--team-id',
+      teamId,
+      '--wait',
+    ]);
     submissionOutput = stdout;
   } catch (error) {
     // notarytool exits non-zero when submission is rejected; capture the output

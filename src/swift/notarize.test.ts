@@ -14,13 +14,15 @@ describe('notarize.mjs', () => {
   });
 
   it('uses ditto to create zip archive for submission', () => {
-    expect(notarizeScript).toMatch(/ditto -c -k --keepParent/);
+    expect(notarizeScript).toMatch(/execFileAsync\(\s*'ditto'/);
+    expect(notarizeScript).toMatch(/'--keepParent'/);
     expect(notarizeScript).toMatch(/EventKitCLI\.zip/);
   });
 
   it('submits via xcrun notarytool with --wait flag', () => {
-    expect(notarizeScript).toMatch(/xcrun notarytool submit/);
-    expect(notarizeScript).toMatch(/--wait/);
+    expect(notarizeScript).toMatch(/'notarytool'/);
+    expect(notarizeScript).toMatch(/'submit'/);
+    expect(notarizeScript).toMatch(/'--wait'/);
   });
 
   it('checks submission result for Accepted status', () => {
@@ -28,10 +30,17 @@ describe('notarize.mjs', () => {
   });
 
   it('cleans up zip file after submission', () => {
-    expect(notarizeScript).toMatch(/unlink.*zip/);
+    expect(notarizeScript).toMatch(/unlink.*zip/i);
   });
 
   it('exits with error when notarization is not accepted', () => {
     expect(notarizeScript).toMatch(/process\.exit\(1\)/);
+  });
+
+  it('passes credentials via execFile argv (no shell interpolation)', () => {
+    // Password must not be interpolated into a shell command string where it
+    // would be exposed to word splitting or leak through shell tracing.
+    expect(notarizeScript).toMatch(/execFile/);
+    expect(notarizeScript).not.toMatch(/\bpromisify\(exec\)/);
   });
 });

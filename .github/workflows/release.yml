@@ -5,9 +5,20 @@ on:
     tags:
       - 'v*'
 
+# Serialize release runs so rapid tag pushes don't race on `npm publish`.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-latest
+
+    # id-token: write is required for `npm publish --provenance`, which binds
+    # the published tarball to this workflow run via Sigstore.
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout
@@ -76,7 +87,10 @@ jobs:
           codesign -dv --verbose=2 bin/EventKitCLI
 
       - name: Verify npm package contents
-        run: npm pack --dry-run 2>&1 | grep "^npm notice"
+        # Fail the build if the pre-built binary is not included in the tarball.
+        run: |
+          npm pack --dry-run 2>&1 | tee /tmp/pack.log
+          grep -qE "bin/EventKitCLI([^.]|$)" /tmp/pack.log
 
       - name: Run tests
         run: pnpm test
@@ -84,8 +98,10 @@ jobs:
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        run: npm publish --access public --provenance
 
-      - name: Clean up keychain
+      - name: Restore default keychain and clean up
         if: always()
-        run: security delete-keychain build.keychain 2>/dev/null || true
+        run: |
+          security default-keychain -s login.keychain 2>/dev/null || true
+          security delete-keychain build.keychain 2>/dev/null || true

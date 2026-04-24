@@ -73,7 +73,9 @@ Apple 已将提醒事项和日历权限拆分为「仅写入」与「完全访�
 
 ### 日历权限弹窗始终不出现（宿主二进制缺少 entitlements）
 
-在某些环境下——尤其是通过 OpenCore Legacy Patcher 运行 Sequoia 的非官方支持 Mac——TCC 会把 *responsible process* 解析成启动 MCP 服务的宿主进程（例如 `/usr/local/bin/node`），而不是已签名的 `EventKitCLI`。此时 macOS 会直接吞掉日历授权弹窗，`System Settings > Privacy & Security > Calendars` 中也不会出现对应应用。Reminders 仍能正常弹窗，是因为 Node 层会自动回退到 AppleScript (`osascript`) 并触发系统的 Automation 授权；Calendar 并没有这样的回退路径。
+> **注意：** 本小节仅适用于本地编译、且只有 ad-hoc 或 Apple Development 签名的二进制。通过 npm 安装（`npm install mcp-server-apple-events`）发布的 `EventKitCLI` 已经使用 Developer ID Application 证书签名并经过 Apple 公证，TCC 会直接把权限归属到 `EventKitCLI`，不需要重新签名宿主二进制。
+
+在某些环境下——尤其是通过 OpenCore Legacy Patcher 运行 Sequoia 的非官方支持 Mac，且使用非 Developer ID 签名的二进制时——TCC 会把 *responsible process* 解析成启动 MCP 服务的宿主进程（例如 `/usr/local/bin/node`），而不是已签名的 `EventKitCLI`。此时 macOS 会直接吞掉日历授权弹窗，`System Settings > Privacy & Security > Calendars` 中也不会出现对应应用。Reminders 仍能正常弹窗，是因为 Node 层会自动回退到 AppleScript (`osascript`) 并触发系统的 Automation 授权；Calendar 并没有这样的回退路径。
 
 可以在触发一次日历调用后查看 TCC 日志来确认：
 

@@ -75,7 +75,9 @@ You can also re-run `./check-permissions.sh` (it now validates both Reminders an
 
 ### Calendar prompt never appears (missing entitlements on host binary)
 
-On some configurations — most commonly unsupported Macs running Sequoia via OpenCore Legacy Patcher — TCC resolves the *responsible process* to the host that launched the MCP server (for example `/usr/local/bin/node`) rather than the signed `EventKitCLI`. When that happens macOS suppresses the Calendar prompt entirely and the app never shows up under `System Settings > Privacy & Security > Calendars`. Reminders keeps working because the Node layer falls back to AppleScript via `osascript`, which triggers its own Automation prompt; Calendar has no such fallback.
+> **Note:** This workaround only applies if you are running a locally built binary signed ad-hoc or with an Apple Development certificate. Packages installed from npm (`npm install mcp-server-apple-events`) ship an `EventKitCLI` signed with a Developer ID Application certificate and notarized by Apple, which makes TCC attribute the permission to `EventKitCLI` directly — no host-binary re-signing needed.
+
+On some configurations — most commonly unsupported Macs running Sequoia via OpenCore Legacy Patcher, when using a non-Developer-ID-signed binary — TCC resolves the *responsible process* to the host that launched the MCP server (for example `/usr/local/bin/node`) rather than the signed `EventKitCLI`. When that happens macOS suppresses the Calendar prompt entirely and the app never shows up under `System Settings > Privacy & Security > Calendars`. Reminders keeps working because the Node layer falls back to AppleScript via `osascript`, which triggers its own Automation prompt; Calendar has no such fallback.
 
 You can confirm this by tailing the TCC log while triggering a Calendar call:
 
