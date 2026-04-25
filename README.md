@@ -1061,8 +1061,6 @@ The CLI entry point includes a project-root fallback, so you can start the serve
 - `@types/node ^25.0.3` - Node.js type definitions
 - `@types/jest ^30.0.0` - Jest type definitions
 - `jest ^30.2.0` - Testing framework
-- `babel-jest ^30.2.0` - Babel Jest transformer
-- `babel-plugin-transform-import-meta ^2.3.3` - Babel import meta transform
 - `ts-jest ^29.4.6` - Jest TypeScript support
 - `@biomejs/biome ^2.3.11` - Code formatting and linting
 

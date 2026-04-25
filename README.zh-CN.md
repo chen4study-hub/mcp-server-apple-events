@@ -679,8 +679,6 @@ CLI 入口内建项目根目录回退逻辑。即使从 `dist/` 等子目录或�
 - `@types/node ^25.0.3` - Node.js 类型定义
 - `@types/jest ^30.0.0` - Jest 类型定义
 - `jest ^30.2.0` - 测试框架
-- `babel-jest ^30.2.0` - Babel Jest 转换器
-- `babel-plugin-transform-import-meta ^2.3.3` - Babel 导入元转换
 - `ts-jest ^29.4.6` - Jest TypeScript 支持
 - `@biomejs/biome ^2.3.11` - 代码格式化和静态检查
 

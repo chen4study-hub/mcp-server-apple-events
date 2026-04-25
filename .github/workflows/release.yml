@@ -87,8 +87,23 @@ jobs:
       - name: Verify npm package contents
         # Fail the build if the pre-built binary is not included in the tarball.
         run: |
-          npm pack --dry-run 2>&1 | tee /tmp/pack.log
-          grep -qE "bin/EventKitCLI([^.]|$)" /tmp/pack.log
+          PACK_JSON="$(npm pack --json --dry-run)"
+          PACK_JSON="$PACK_JSON" node -e '
+            const [pack] = JSON.parse(process.env.PACK_JSON);
+            const files = new Set(pack.files.map((file) => file.path));
+            const requiredFiles = [
+              "bin/EventKitCLI",
+              "bin/run.cjs",
+              "dist/index.js",
+              "scripts/postinstall.mjs",
+              "scripts/build-swift.mjs",
+            ];
+            const missing = requiredFiles.filter((file) => !files.has(file));
+            if (missing.length > 0) {
+              console.error(`Missing package files: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+          '
 
       - name: Run tests
         run: pnpm test
