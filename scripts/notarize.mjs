@@ -27,11 +27,16 @@ async function main() {
   const teamId = process.env.APPLE_TEAM_ID;
 
   if (!appleId || !appPassword || !teamId) {
+    const message =
+      'APPLE_ID, APPLE_APP_PASSWORD, and APPLE_TEAM_ID must all be set.';
+    if (process.env.CI) {
+      console.error(`Notarization failed: ${message}`);
+      process.exit(1);
+    }
+
+    console.warn(`Notarization skipped: ${message}`);
     console.warn(
-      'Notarization skipped: APPLE_ID, APPLE_APP_PASSWORD, and APPLE_TEAM_ID must all be set.',
-    );
-    console.warn(
-      'For local builds this is expected. Set these variables in CI to enable notarization.',
+      'For local builds this is expected. Set these variables to enable notarization.',
     );
     process.exit(0);
   }

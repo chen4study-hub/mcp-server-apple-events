@@ -6,11 +6,13 @@ const notarizeScriptPath = path.resolve(process.cwd(), 'scripts/notarize.mjs');
 describe('notarize.mjs', () => {
   const notarizeScript = readFileSync(notarizeScriptPath, 'utf8');
 
-  it('exits gracefully when notarization env vars are missing', () => {
+  it('skips missing notarization env vars only outside CI', () => {
     expect(notarizeScript).toMatch(/APPLE_ID/);
     expect(notarizeScript).toMatch(/APPLE_APP_PASSWORD/);
     expect(notarizeScript).toMatch(/APPLE_TEAM_ID/);
+    expect(notarizeScript).toMatch(/process\.env\.CI/);
     expect(notarizeScript).toMatch(/process\.exit\(0\)/);
+    expect(notarizeScript).toMatch(/process\.exit\(1\)/);
   });
 
   it('uses ditto to create zip archive for submission', () => {
