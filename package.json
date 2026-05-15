@@ -1,6 +1,6 @@
 {
   "name": "mcp-server-apple-events",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "MCP server that provides native integration with Apple Reminders and Calendar on macOS.",
   "author": "Frad Lee <https://frad.me>",
   "license": "MIT",
@@ -29,8 +29,8 @@
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build:ts": "tsc -p tsconfig.json",
-    "build:swift": "node scripts/build-swift.mjs",
-    "build": "pnpm run clean && pnpm run build:ts && pnpm run build:swift",
+    "build:event": "node scripts/build-event.mjs",
+    "build": "pnpm run clean && pnpm run build:ts && pnpm run build:event",
     "postinstall": "node scripts/postinstall.mjs",
     "test": "NODE_NO_WARNINGS=1 jest",
     "test:ci": "NODE_NO_WARNINGS=1 jest --coverage",
