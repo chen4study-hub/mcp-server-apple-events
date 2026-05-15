@@ -23,15 +23,21 @@ import { calendarRepository } from '../utils/calendarRepository.js';
 import { handleAsyncOperation } from '../utils/errorHandling.js';
 import { reminderRepository } from '../utils/reminderRepository.js';
 
-// Mock the cliExecutor to avoid import.meta issues
-jest.mock('../utils/cliExecutor.js', () => ({
-  executeCli: jest.fn(),
-}));
+// Mock the eventCli to avoid import.meta issues from projectUtils
+jest.mock('../utils/eventCli.js');
 
-// Mock the repository and error handling
+// Mock the repository and error handling. Keep the real `CliUserError`
+// available so handler-thrown errors have a working `.message` (jest's
+// auto-mock would otherwise replace the class with a no-op stub).
 jest.mock('../utils/reminderRepository.js');
 jest.mock('../utils/calendarRepository.js');
-jest.mock('../utils/errorHandling.js');
+jest.mock('../utils/errorHandling.js', () => {
+  const actual = jest.requireActual('../utils/errorHandling.js');
+  return {
+    ...actual,
+    handleAsyncOperation: jest.fn(),
+  };
+});
 
 const mockReminderRepository = reminderRepository as jest.Mocked<
   typeof reminderRepository
@@ -113,36 +119,12 @@ describe('Tool Handlers', () => {
       expect(content).toContain('Notes: Line 1\n    Line 2');
     });
 
-    it('displays all priority levels (0, 1, 2, 3) with label and value in read output', async () => {
+    it('displays all priority levels (0, 1, 5, 9) with label and value in read output', async () => {
       const mockReminders = [
-        {
-          id: 'a',
-          title: 'P0',
-          isCompleted: false,
-          list: 'L',
-          priority: 0,
-        },
-        {
-          id: 'b',
-          title: 'P1',
-          isCompleted: false,
-          list: 'L',
-          priority: 1,
-        },
-        {
-          id: 'c',
-          title: 'P2',
-          isCompleted: false,
-          list: 'L',
-          priority: 2,
-        },
-        {
-          id: 'd',
-          title: 'P3',
-          isCompleted: false,
-          list: 'L',
-          priority: 3,
-        },
+        { id: 'a', title: 'P0', isCompleted: false, list: 'L', priority: 0 },
+        { id: 'b', title: 'P1', isCompleted: false, list: 'L', priority: 1 },
+        { id: 'c', title: 'P5', isCompleted: false, list: 'L', priority: 5 },
+        { id: 'd', title: 'P9', isCompleted: false, list: 'L', priority: 9 },
       ];
       mockReminderRepository.findReminders.mockResolvedValue(mockReminders);
 
@@ -151,8 +133,8 @@ describe('Tool Handlers', () => {
 
       expect(content).toContain('Priority: none (0)');
       expect(content).toContain('Priority: high (1)');
-      expect(content).toContain('Priority: medium (2)');
-      expect(content).toContain('Priority: low (3)');
+      expect(content).toContain('Priority: medium (5)');
+      expect(content).toContain('Priority: low (9)');
     });
 
     it('renders single reminder details including metadata and completion state', async () => {
@@ -205,7 +187,6 @@ describe('Tool Handlers', () => {
         url: null,
         dueDate: null,
         priority: 0,
-        recurrence: null,
         locationTrigger: null,
       };
       mockReminderRepository.createReminder.mockResolvedValue(newReminder);
@@ -242,7 +223,6 @@ describe('Tool Handlers', () => {
         url: null,
         dueDate: null,
         priority: 0,
-        recurrence: null,
         locationTrigger: null,
       };
       mockReminderRepository.updateReminder.mockResolvedValue(updatedReminder);
@@ -271,7 +251,6 @@ describe('Tool Handlers', () => {
         ...mockReminder,
         url: null,
         dueDate: null,
-        recurrence: null,
         locationTrigger: null,
         notes: existingNotes,
       };
@@ -308,7 +287,6 @@ describe('Tool Handlers', () => {
         ...mockReminder,
         url: null,
         dueDate: null,
-        recurrence: null,
         locationTrigger: null,
         notes: existingNotes,
       };
@@ -343,7 +321,6 @@ describe('Tool Handlers', () => {
         ...mockReminder,
         url: null,
         dueDate: null,
-        recurrence: null,
         locationTrigger: null,
         notes: existingNotes,
       };
@@ -361,6 +338,122 @@ describe('Tool Handlers', () => {
       expect(updateArgs.notes).toContain('Keep this note');
       expect(updateArgs.notes).toContain('---SUBTASKS---');
       expect(updateArgs.notes).not.toContain('[#old]');
+    });
+
+    it('rejects cross-list moves (event CLI cannot honor them)', async () => {
+      mockReminderRepository.findReminderById.mockResolvedValue({
+        id: 'rem-mv',
+        title: 'Stay put',
+        isCompleted: false,
+        list: 'Work',
+        priority: 0,
+      });
+
+      const result = await handleUpdateReminder({
+        action: 'update',
+        id: 'rem-mv',
+        targetList: 'Personal',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result.content)).toMatch(
+        /Moving a reminder between lists is not supported/,
+      );
+      expect(mockReminderRepository.updateReminder).not.toHaveBeenCalled();
+    });
+
+    it('allows a no-op same-list assignment without rejecting', async () => {
+      const reminder = {
+        id: 'rem-mv2',
+        title: 'Same',
+        isCompleted: false,
+        list: 'Work',
+        priority: 0,
+      };
+      mockReminderRepository.findReminderById.mockResolvedValue(reminder);
+      mockReminderRepository.updateReminder.mockResolvedValue({
+        ...reminder,
+        notes: null,
+        url: null,
+        dueDate: null,
+        locationTrigger: null,
+      });
+
+      const result = await handleUpdateReminder({
+        action: 'update',
+        id: 'rem-mv2',
+        targetList: 'Work',
+        title: 'Renamed',
+      });
+
+      expect(result.isError).toBe(false);
+      expect(mockReminderRepository.updateReminder).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects `completed: false` (event CLI cannot un-complete)', async () => {
+      const result = await handleUpdateReminder({
+        action: 'update',
+        id: 'rem-uc',
+        completed: false,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result.content)).toMatch(
+        /Marking a reminder uncompleted is not supported/,
+      );
+      // The guard fires before either repo call, so no fetch happens either.
+      expect(mockReminderRepository.findReminderById).not.toHaveBeenCalled();
+      expect(mockReminderRepository.updateReminder).not.toHaveBeenCalled();
+    });
+
+    it('skips findReminderById when no notes/tag/list change is requested', async () => {
+      mockReminderRepository.updateReminder.mockResolvedValue({
+        id: 'rem-due',
+        title: 'Due update only',
+        isCompleted: false,
+        list: 'Work',
+        notes: null,
+        url: null,
+        dueDate: '2024-03-25 18:00:00',
+        priority: 0,
+        locationTrigger: null,
+      });
+
+      await handleUpdateReminder({
+        action: 'update',
+        id: 'rem-due',
+        dueDate: '2024-03-25 18:00:00',
+      });
+
+      expect(mockReminderRepository.findReminderById).not.toHaveBeenCalled();
+      expect(mockReminderRepository.updateReminder).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares the findReminderById fetch between the list check and the notes rebuild', async () => {
+      const reminder = {
+        id: 'rem-share',
+        title: 'Shared fetch',
+        isCompleted: false,
+        list: 'Work',
+        notes: '[#existing]',
+        priority: 0,
+      };
+      mockReminderRepository.findReminderById.mockResolvedValue(reminder);
+      mockReminderRepository.updateReminder.mockResolvedValue({
+        ...reminder,
+        url: null,
+        dueDate: null,
+        locationTrigger: null,
+      });
+
+      await handleUpdateReminder({
+        action: 'update',
+        id: 'rem-share',
+        targetList: 'Work',
+        addTags: ['new'],
+      });
+
+      expect(mockReminderRepository.findReminderById).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -643,15 +736,16 @@ describe('Tool Handlers', () => {
       expect(mockCalendarRepository.findAllCalendars).not.toHaveBeenCalled();
     });
 
-    it('should pass filterAccount to findEvents', async () => {
+    it('silently drops filterAccount (dropped: not exposed by the event CLI)', async () => {
       mockCalendarRepository.findEvents.mockResolvedValue([]);
+      // Cast through `unknown`: the tool args interface no longer declares
+      // filterAccount, but Zod still parses-and-strips it on the read path.
       await handleReadCalendarEvents({
         action: 'read',
         filterAccount: 'Google',
-      });
-      expect(mockCalendarRepository.findEvents).toHaveBeenCalledWith(
-        expect.objectContaining({ accountName: 'Google' }),
-      );
+      } as unknown as Parameters<typeof handleReadCalendarEvents>[0]);
+      const call = mockCalendarRepository.findEvents.mock.calls[0]?.[0];
+      expect(call).not.toHaveProperty('accountName');
     });
   });
 
