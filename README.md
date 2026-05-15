@@ -1,4 +1,4 @@
-# Apple Events MCP Server ![Version 1.3.0](https://img.shields.io/badge/version-1.3.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+# Apple Events MCP Server ![Version 1.5.0](https://img.shields.io/badge/version-1.5.0-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 [![X Follow](https://img.shields.io/twitter/follow/FradSer?style=social)](https://x.com/FradSer)
 
@@ -7,9 +7,9 @@ English | [简体中文](README.zh-CN.md)
 A Model Context Protocol (MCP) server that provides native integration with Apple Reminders and Calendar on macOS. This server allows you to interact with Apple Reminders and Calendar Events through a standardized interface with comprehensive management capabilities.
 
 > [!NOTE]
-> **Looking ahead: [event](https://github.com/FradSer/event) — a pure Swift CLI for Apple Reminders and Calendar on macOS.**
+> **How this server is built: [event](https://github.com/FradSer/event) — a pure Swift CLI for Apple Reminders and Calendar on macOS.**
 >
-> For scripting, automation, and direct terminal usage, we now recommend the standalone [`event`](https://github.com/FradSer/event) CLI. It exposes the same EventKit-backed reminder/calendar/list/subtask/tag operations this server uses today, with first-class Markdown and JSON output. Future versions of `mcp-server-apple-events` are planned to depend on the `event` CLI in place of the bundled `EventKitCLI` binary, so both projects can share a single, well-tested Swift implementation.
+> As of v1.5.0, this server's EventKit backend is the standalone [`event`](https://github.com/FradSer/event) CLI. It is vendored as a git submodule under `vendor/event` and built during `pnpm install`, so `bin/event` ships inside this package and no separate `brew install` is required. The two projects now share one Swift codebase. A small number of MCP tool fields (writable alarms / recurrence / location triggers, reminder `location`, calendar `url` / `structuredLocation` / `availability` / `isAllDay` writes, cross-calendar moves on update, list color, and `filterAccount`) were dropped in the swap because `event` does not expose CLI flags for them yet — read paths are preserved. See [docs/migration-to-event-cli.md](docs/migration-to-event-cli.md) for the full dropped-field table and workarounds. For scripting and automation outside this MCP server, prefer the standalone [`event`](https://github.com/FradSer/event) CLI directly.
 
 ## Features
 
@@ -55,7 +55,7 @@ A Model Context Protocol (MCP) server that provides native integration with Appl
 
 ## macOS Permission Requirements (Sonoma 14+ / Sequoia 15)
 
-Apple now separates Reminders and Calendar permissions into _write-only_ and _full-access_ scopes. The Swift bridge declares the following privacy keys so Claude can both read and write data when you approve access:
+Apple separates Reminders and Calendar permissions into _write-only_ and _full-access_ scopes. The vendored `event` CLI does not embed its own Info.plist — permission prompts are attributed to whichever host process spawns it (Claude Desktop, Cursor, Terminal, etc.), so the host application's bundle is what needs to declare the privacy strings:
 
 - `NSRemindersUsageDescription`
 - `NSRemindersFullAccessUsageDescription`
@@ -65,8 +65,6 @@ Apple now separates Reminders and Calendar permissions into _write-only_ and _fu
 - `NSCalendarsWriteOnlyAccessUsageDescription`
 
 When the CLI detects a `notDetermined` authorization status it calls `requestFullAccessToReminders` / `requestFullAccessToEvents`, which in turn triggers macOS to show the correct prompt. If the OS ever loses track of permissions, rerun `./check-permissions.sh` to re-open the dialogs.
-
-If a Claude tool call still encounters a permission failure, the Node.js layer automatically runs a minimal AppleScript (`osascript -e 'tell application "Reminders" …'`) to surface the dialog and then retries the Swift CLI once.
 
 ### Troubleshooting Calendar Read Errors
 
@@ -81,16 +79,16 @@ You can also re-run `./check-permissions.sh` (it now validates both Reminders an
 **Verification command**
 
 ```bash
-pnpm test -- src/swift/Info.plist.test.ts
+pnpm test -- src/__tests__/build-event.test.ts
 ```
 
-The test suite ensures all required usage-description strings are present before shipping the binary.
+This pins the contract of `scripts/build-event.mjs` — the build invokes `swift build -c release` against the vendored submodule, copies the binary to `bin/event`, and code-signs with hardened runtime.
 
 ### Troubleshooting `could not build module 'Foundation'` on macOS 26 (Tahoe)
 
 If `pnpm build` fails with `could not build module 'Foundation'` (or `SDK is not supported by the compiler`), your Swift toolchain is older than the macOS 26 SDK requires. The macOS 26+ SDK ships a `Foundation.swiftinterface` that needs **Swift 6.3 or newer**; the Command Line Tools that shipped with the first macOS 26 point releases include Swift 6.2.x, which cannot parse it. See [issue #85](https://github.com/FradSer/mcp-server-apple-events/issues/85).
 
-`pnpm build:swift` now detects this mismatch and prints the same remediation, but if you hit it manually:
+`pnpm build:event` now detects this mismatch and prints the same remediation, but if you hit it manually:
 
 1. Install Xcode 26.x from the App Store (ships Swift 6.3+), or
 2. Update Command Line Tools to a version that ships Swift 6.3+:
@@ -976,13 +974,13 @@ Contributions welcome! Please read the contributing guidelines first.
 pnpm install
 ```
 
-1. Build the project (TypeScript and Swift binary) before invoking the CLI:
+1. Build the project (TypeScript + the vendored `event` Swift CLI) before invoking the server:
 
 ```bash
 pnpm build
 ```
 
-1. Run the full test suite to validate TypeScript, Swift bridge shims, and prompt templates:
+1. Run the full test suite to validate TypeScript repositories, schemas, build script, and prompt templates:
 
 ```bash
 pnpm test
@@ -996,12 +994,12 @@ pnpm exec biome check
 
 ### Launching from nested directories
 
-The CLI entry point includes a project-root fallback, so you can start the server from nested paths (for example `dist/` or editor task runners) without losing access to the bundled Swift binary. The bootstrapper walks up to ten directories to find `package.json`; if you customise the folder layout, keep the manifest reachable within that depth to retain the guarantee.
+The CLI entry point includes a project-root fallback, so you can start the server from nested paths (for example `dist/` or editor task runners) without losing access to the bundled `bin/event` binary. The bootstrapper walks up to ten directories to find `package.json`; if you customise the folder layout, keep the manifest reachable within that depth to retain the guarantee.
 
 ### Available Scripts
 
-- `pnpm build` - Build the Swift helper binary (required before starting the server)
-- `pnpm build:swift` - Build the Swift helper binary only
+- `pnpm build` - Build TypeScript and the vendored `event` CLI (required before starting the server)
+- `pnpm build:event` - Build the vendored `event` CLI only (compiles `vendor/event` via `swift build -c release` and emits `bin/event`)
 - `pnpm dev` - TypeScript development mode with file watching via tsx (runtime TS execution)
 - `pnpm start` - Start the MCP server over stdio (auto-fallback to runtime TS if no build)
 - `pnpm test` - Run the comprehensive Jest test suite
